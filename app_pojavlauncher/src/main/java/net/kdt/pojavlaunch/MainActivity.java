@@ -225,14 +225,45 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
 
     private boolean polaxHideTouch;
     private int polaxController;
+    private static final String[] POLAX_NAMES = {"Xbox", "Nintendo Switch", "PlayStation"};
+    private static final int[] POLAX_KEYS = {KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT};
+    private static final String[][] POLAX_LABELS = {{"A","B","X","Y","LB","RB","LT","RT","LS","RS","Menu","View","Up","Down","Left","Right"},{"B","A","Y","X","L","R","ZL","ZR","L stick","R stick","+","-","Up","Down","Left","Right"},{"Cross","Circle","Square","Triangle","L1","R1","L2","R2","L3","R3","Options","Share","Up","Down","Left","Right"}};
+    private int polaxMapped(int code) {
+        return getSharedPreferences("polax", MODE_PRIVATE).getInt("map_"+polaxController+"_"+code, code);
+    }
     private void showPolaxController() {
-        String[] names = {"Xbox (A/B/X/Y)", "Nintendo Switch (B/A/Y/X)", "PlayStation (Cross/Circle/Square/Triangle)"};
-        new AlertDialog.Builder(this).setTitle("PolaxLauncher - Controller")
-            .setSingleChoiceItems(names, polaxController, (dialog, which) -> {
-                polaxController = which;
-                getSharedPreferences("polax", MODE_PRIVATE).edit().putInt("controller", which).apply();
-                dialog.dismiss();
-            }).setNegativeButton(android.R.string.cancel, null).show();
+        android.widget.LinearLayout list = new android.widget.LinearLayout(this);
+        list.setOrientation(android.widget.LinearLayout.VERTICAL);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("PolaxLauncher - Controller").setView(list).setNegativeButton(android.R.string.cancel,null).create();
+        for(int i=0;i<3;i++) {
+            final int profile=i;
+            android.widget.LinearLayout row=new android.widget.LinearLayout(this);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            android.widget.ImageView image=new android.widget.ImageView(this);
+            image.setImageResource(new int[]{R.drawable.polax_xbox,R.drawable.polax_switch,R.drawable.polax_playstation}[i]);
+            int size=(int)(100*getResources().getDisplayMetrics().density);
+            row.addView(image,new android.widget.LinearLayout.LayoutParams(size,size/2));
+            android.widget.Button button=new android.widget.Button(this);
+            button.setText(POLAX_NAMES[i]+(i==polaxController?" (active)":""));
+            row.addView(button,new android.widget.LinearLayout.LayoutParams(0,-2,1));
+            button.setOnClickListener(v->{polaxController=profile;getSharedPreferences("polax",MODE_PRIVATE).edit().putInt("controller",profile).apply();dialog.dismiss();showPolaxMapping();});
+            list.addView(row);
+        }
+        dialog.show();
+    }
+    private void showPolaxMapping() {
+        final int profile=polaxController;
+        String[] rows=new String[POLAX_KEYS.length];
+        for(int i=0;i<rows.length;i++) rows[i]=POLAX_LABELS[profile][i]+" → "+KeyEvent.keyCodeToString(polaxMapped(POLAX_KEYS[i])).replace("KEYCODE_", "");
+        new AlertDialog.Builder(this).setTitle(POLAX_NAMES[profile]+" - Edit buttons")
+            .setItems(rows,(d,i)->{
+                String[] targets=new String[POLAX_KEYS.length];
+                for(int j=0;j<targets.length;j++) targets[j]=KeyEvent.keyCodeToString(POLAX_KEYS[j]).replace("KEYCODE_", "");
+                new AlertDialog.Builder(this).setTitle("Map "+POLAX_LABELS[profile][i]).setItems(targets,(dd,j)->{
+                    getSharedPreferences("polax",MODE_PRIVATE).edit().putInt("map_"+profile+"_"+POLAX_KEYS[i],POLAX_KEYS[j]).apply();showPolaxMapping();
+                }).setNegativeButton(android.R.string.cancel,(dd,j)->showPolaxMapping()).show();
+            }).setNeutralButton("Reset",(d,i)->{android.content.SharedPreferences.Editor e=getSharedPreferences("polax",MODE_PRIVATE).edit();for(int k:POLAX_KEYS)e.remove("map_"+profile+"_"+k);e.apply();showPolaxMapping();})
+            .setPositiveButton("Done",null).show();
     }
     private void loadControls() {
         polaxController = getSharedPreferences("polax", MODE_PRIVATE).getInt("controller", 0);
@@ -447,16 +478,9 @@ public class MainActivity extends BaseActivity implements ControlButtonMenuListe
             }
             return super.dispatchKeyEvent(event);
         }
-        if (polaxController == 1 && (event.getSource() & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD) {
-            int code = event.getKeyCode();
-            int mapped = code;
-            switch (code) {
-                case KeyEvent.KEYCODE_BUTTON_A: mapped = KeyEvent.KEYCODE_BUTTON_B; break;
-                case KeyEvent.KEYCODE_BUTTON_B: mapped = KeyEvent.KEYCODE_BUTTON_A; break;
-                case KeyEvent.KEYCODE_BUTTON_X: mapped = KeyEvent.KEYCODE_BUTTON_Y; break;
-                case KeyEvent.KEYCODE_BUTTON_Y: mapped = KeyEvent.KEYCODE_BUTTON_X; break;
-            }
-            if (mapped != code) event = new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), mapped, event.getRepeatCount(), event.getMetaState(), event.getDeviceId(), event.getScanCode(), event.getFlags(), event.getSource());
+        if ((event.getSource() & android.view.InputDevice.SOURCE_GAMEPAD) == android.view.InputDevice.SOURCE_GAMEPAD || (event.getSource() & android.view.InputDevice.SOURCE_JOYSTICK) == android.view.InputDevice.SOURCE_JOYSTICK) {
+            int mapped = polaxMapped(event.getKeyCode());
+            if (mapped != event.getKeyCode()) event = new KeyEvent(event.getDownTime(), event.getEventTime(), event.getAction(), mapped, event.getRepeatCount(), event.getMetaState(), event.getDeviceId(), event.getScanCode(), event.getFlags(), event.getSource());
         }
         boolean handleEvent;
         if(!(handleEvent = minecraftGLView.processKeyEvent(event))) {
